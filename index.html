@@ -627,7 +627,10 @@ function pointerMove(e){if(!dragState)return;e.preventDefault();moveGhost(e);dra
 function endPointerDrag(){document.removeEventListener('pointermove',pointerMove);document.removeEventListener('pointerup',endPointerDrag);document.removeEventListener('pointercancel',endPointerDrag);if(!dragState)return;dragState.el.classList.remove('dragging');dragState.ghost.remove();dragState=null}
 function arrangedSentence(){return $$('#wordBoard .word-card').map(x=>x.textContent).join(' ')}
 function normalizeAnswer(s){return s.toLowerCase().replace(/[^a-z0-9가-힣]/g,' ').split(/\s+/).filter(Boolean).join(' ')}
-function matchesAnswer(userAnswer, targetSentence){return normalizeAnswer(userAnswer)===normalizeAnswer(targetSentence)}
+/* 'X and Y' 끝맺음에서 순서를 바꿔도 맞는 짝 (예: sweet and sour = sour and sweet) */
+const SWAPPABLE_PAIRS=[['sweet','sour'],['salty','spicy']];
+function answerVariants(sentence){const n=normalizeAnswer(sentence);const list=[n];for(const [a,b] of SWAPPABLE_PAIRS){for(const [x,y] of [[a,b],[b,a]]){const tail=` ${x} and ${y}`;if(n.endsWith(tail))list.push(n.slice(0,-tail.length)+` ${y} and ${x}`)}}return list}
+function matchesAnswer(userAnswer, targetSentence){return answerVariants(targetSentence).includes(normalizeAnswer(userAnswer))}
 function reshuffleCurrent(){if(state.answered)return;let words=$$('#wordBoard .word-card').map(x=>x.textContent);let mixed=shuffle(words);const item=currentQuestion();while(mixed.join(' ')===item.sentence){mixed=shuffle(words)}renderWords(mixed)}
 
 function useHint(){if(state.hintUsed||state.answered)return;openConfirm('힌트를 볼까요? 💡',`점수가 3점 줄어듭니다.`,()=>{state.hintUsed=true;state.score=Math.max(0,state.score-3);$('#scoreChip').textContent=`⭐ ${state.score}점`;$('#hintBtn').disabled=true;$('#hintBox').innerHTML=hintHtml(currentQuestion());$('#hintBox').classList.add('show');closeModal()},'힌트 보기');}
