@@ -186,6 +186,8 @@ button:focus-visible,[tabindex]:focus-visible{outline:5px solid rgba(76,63,152,.
 
 
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
+/* 결과 화면 컨페티는 '모션 줄이기' 설정과 관계없이 항상 떨어지게 한다(위 규칙보다 선택자가 구체적이라 이긴다) */
+@media(prefers-reduced-motion:reduce){.confetti i{animation-duration:var(--d)!important;animation-iteration-count:infinite!important}}
 
 .cover-note{flex:0 0 auto;width:min(100%,860px);text-align:center;
  font-size:clamp(16px,28.8px,20px);line-height:1.35;color:#5b3f7a;background:rgba(255,255,255,.86);
