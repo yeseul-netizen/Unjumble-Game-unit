@@ -571,6 +571,21 @@ html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjus
 const state={questions:[],round:0,score:0,correctCount:0,attempts:0,hintUsed:false,answered:false,review:[],voiceOn:true,sfxOn:true};
 let dragState=null;
 let modalMode=null;
+/* ===== 팝업·멈춤 규칙 (7개 게임 공통) =====
+   - 팝업(#modalBackdrop)은 한 번에 하나만 뜬다. 열려 있는 동안 다른 팝업이 내용을 덮어쓰지 못한다.
+   - 게임이 스스로 띄우는 팝업(정답 창)은 whenRunning 으로 다른 팝업이 닫힌 뒤에 띄운다.
+   - 멈춤 이유는 Set 하나로만 관리하고, 비었을 때만 미뤄 둔 일을 한다. */
+const pauseReasons=new Set();let waitingJobs=[];
+function pauseFor(reason){pauseReasons.add(reason)}
+function resumeFor(reason){pauseReasons.delete(reason);if(pauseReasons.size>0)return;const jobs=waitingJobs;waitingJobs=[];jobs.forEach(fn=>fn())}
+function whenRunning(fn){if(pauseReasons.size===0&&!anyPopupOpen())fn();else waitingJobs.push(fn)}
+/* 화면이 바뀌는 모든 곳(홈·뒤로·나가기·처음으로·다시 시작)에서 먼저 부른다. keepAudio: 결과 화면으로 갈 때는 마지막 문장 음성을 끝까지 들려준다 */
+function cleanUpBeforeLeave(keepAudio=false){
+  waitingJobs=[];pauseReasons.clear();window.__confirmAction=null;
+  hideSubPeek();
+  if(!keepAudio)stopSentencePlayback();
+  modalMode=null;$('.modal-close').style.display='flex';$('#modalBackdrop').classList.remove('show');
+}
 const BGM={on:true,key:'intro',intro:null,game:null};
 let sentencePlayback=null;
 
@@ -584,8 +599,8 @@ function positionCoverHotspots(){/* 표지는 무대 안에서 CSS % 자리를 �
 function stagePoint(x,y){const r=$('#app').getBoundingClientRect(),k=r.width/1920;return{x:(x-r.left)/k,y:(y-r.top)/k,k}}
 
 function showScreen(id){
- closeModal();hideSubPeek();
- if(id!=='resultScreen')stopSentencePlayback();/* 마지막 문제 뒤 결과 화면으로 갈 때도 문장 음성은 이어서 */
+ cleanUpBeforeLeave(id==='resultScreen');
+ /* 마지막 문제 뒤 결과 화면으로 갈 때도 문장 음성은 이어서 */
  $$('.screen').forEach(s=>s.classList.remove('active'));
  $('#'+id).classList.add('active');
  document.body.classList.toggle('cover-active',id==='coverScreen');
@@ -610,7 +625,7 @@ function renderSubs(grade){const grid=$('#subGrid');grid.innerHTML='';$('#subHea
 /* Game Start: 단원이 정해져 있으면 바로 게임, 없으면 단원 목록(학년)으로 */
 function startFromCover(){closeModal();if(UNIT.current)startGame();else goToCategory();}
 function goToCategory(){showScreen('categoryScreen');renderCategories();}
-function goHome(){closeModal();showScreen('coverScreen')}
+function goHome(){cleanUpBeforeLeave();showScreen('coverScreen')}
 function confirmExitGame(action){openConfirm('게임을 종료할까요?','지금 나가면 풀던 문제가 사라져요.<img class="exit-owl" src="owl.png" alt="부엉이">',action,'나가기','계속하기')}
 function confirmHome(){confirmExitGame(goHome)}
 
@@ -619,7 +634,7 @@ function replaySame(){startGame()}
 function renderQuestion(){state.attempts=0;state.hintUsed=false;state.answered=false;const item=currentQuestion();$('#roundChip').textContent=`${state.round+1} / ${state.questions.length}`;$('#scoreChip').textContent=`⭐ ${state.score}점`;$('#progressBar').style.width=`${(state.round/state.questions.length)*100}%`;$('#topicLine').textContent=UNIT.label();$('#hintBox').classList.remove('show');$('#hintBox').textContent='';$('#answerReveal').classList.remove('show');$('#answerReveal').innerHTML='';$('#feedbackToast').textContent='';$('#hintBtn').disabled=false;$('#submitBtn').disabled=false;let words=item.sentence.split(/\s+/);let mixed=shuffle(words);while(mixed.join(' ')===item.sentence){mixed=shuffle(words);}renderWords(mixed);}
 function renderWords(words){const board=$('#wordBoard');board.innerHTML='';words.forEach((word,i)=>{const card=document.createElement('div');card.className=`word-card palette-${i%9}`;card.textContent=word;card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label',`${word}`);board.appendChild(card);});}
 function keyboardMove(e,el=e.currentTarget){if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();if(e.key==='ArrowLeft'&&el.previousElementSibling)el.parentElement.insertBefore(el,el.previousElementSibling);if(e.key==='ArrowRight'&&el.nextElementSibling)el.parentElement.insertBefore(el.nextElementSibling,el);el.focus()}
-function startPointerDrag(e,el=e.currentTarget){if(state.answered||e.button>0)return;e.preventDefault();const r=el.getBoundingClientRect(),k=stagePoint(0,0).k;const ghost=el.cloneNode(true);ghost.classList.add('drag-ghost');ghost.style.width=r.width/k+'px';ghost.style.height=r.height/k+'px';$('#app').appendChild(ghost);el.classList.add('dragging');dragState={el,ghost,dx:(e.clientX-r.left)/k,dy:(e.clientY-r.top)/k};moveGhost(e);document.addEventListener('pointermove',pointerMove,{passive:false});document.addEventListener('pointerup',endPointerDrag,{once:true});document.addEventListener('pointercancel',endPointerDrag,{once:true});}
+function startPointerDrag(e,el=e.currentTarget){if(state.answered||e.button>0||anyPopupOpen())return;e.preventDefault();const r=el.getBoundingClientRect(),k=stagePoint(0,0).k;const ghost=el.cloneNode(true);ghost.classList.add('drag-ghost');ghost.style.width=r.width/k+'px';ghost.style.height=r.height/k+'px';$('#app').appendChild(ghost);el.classList.add('dragging');dragState={el,ghost,dx:(e.clientX-r.left)/k,dy:(e.clientY-r.top)/k};moveGhost(e);document.addEventListener('pointermove',pointerMove,{passive:false});document.addEventListener('pointerup',endPointerDrag,{once:true});document.addEventListener('pointercancel',endPointerDrag,{once:true});}
 function moveGhost(e){if(!dragState)return;const p=stagePoint(e.clientX,e.clientY);dragState.ghost.style.left=(p.x-dragState.dx)+'px';dragState.ghost.style.top=(p.y-dragState.dy)+'px'}
 function pointerMove(e){if(!dragState)return;e.preventDefault();moveGhost(e);dragState.ghost.style.display='none';const under=document.elementFromPoint(e.clientX,e.clientY);dragState.ghost.style.display='block';const target=under&&under.closest('.word-card');const board=$('#wordBoard');if(target&&target!==dragState.el){const r=target.getBoundingClientRect();const before=(e.clientY<r.top+r.height/2&&Math.abs(e.clientY-(r.top+r.height/2))>r.height*.2)||e.clientX<r.left+r.width/2;board.insertBefore(dragState.el,before?target:target.nextSibling)}else if(under===board){board.appendChild(dragState.el)}}
 function endPointerDrag(){document.removeEventListener('pointermove',pointerMove);document.removeEventListener('pointerup',endPointerDrag);document.removeEventListener('pointercancel',endPointerDrag);if(!dragState)return;dragState.el.classList.remove('dragging');dragState.ghost.remove();dragState=null}
@@ -658,13 +673,13 @@ function nextQuestion(){/* 문장 음성이 끝나기 전에는 넘어가지 않
 function finishGame(){$('#progressBar').style.width='100%';playEffect('completeVoice');showScreen('resultScreen');const max=state.questions.length*10;const pct=max?state.score/max:0;$('#resultTitle').textContent=pct>=.9?'문장 박사!':pct>=.65?'정말 잘했어요!':'끝까지 도전했어요!';$('#resultScore').textContent=`${state.score}점`;$('#resultCorrect').textContent=`정답 ${state.correctCount}/${state.questions.length}`;$('#resultCategory').textContent=UNIT.label();$('#reviewList').style.gridTemplateRows=`repeat(${Math.ceil(state.review.length/2)},auto)`;$('#reviewList').innerHTML=state.review.map((r,i)=>`<div class="review-item ${r.ok?'ok':'no'}"><div class="review-status">${r.ok?'정답':'다시<br>보기'}</div><div><div class="review-sentence">${r.sentence}</div><div class="review-meaning">${r.meaning}</div></div><button type="button" class="review-play" title="문장 듣기" aria-label="${i+1}번 문장 듣기" onclick="speak('${escapeForAttr(r.sentence)}')"><i class="fa-solid fa-volume-high" aria-hidden="true"></i></button></div>`).join('');makeConfetti();}
 function makeConfetti(){const c=$('#confetti');c.innerHTML='';const colors=['#ff5aa5','#a26af2','#55b9ea','#ffd04a','#6bd1b7'];for(let i=0;i<45;i++){const x=document.createElement('i');x.style.setProperty('--x',Math.random()*100+'%');x.style.setProperty('--d',(2.6+Math.random()*3.5)+'s');x.style.setProperty('--delay',(-Math.random()*5)+'s');x.style.setProperty('--c',colors[i%colors.length]);c.appendChild(x)}}
 
-function openHelp(source='nav'){$('#modalTitle').textContent='How to Play';$('#modalBody').innerHTML=`<section class="how-section"><h3>오늘의 미션</h3><p>흩어진 단어 카드를 바른 순서로 놓아 영어 문장을 완성해요.</p></section><section class="how-section"><h3>게임 방법</h3><ul class="how-list"><li>1. Game Start를 누르면 이번 단원의 문장으로 게임이 시작됩니다.</li><li>2. 한 판에 최대 10문제가 나와요.</li><li>3. 순서에 맞게 카드를 드래그해 문장을 완성해요.</li><li>4. 문장을 모두 완성하면 끝!</li></ul></section><section class="how-section"><h3>점수 규칙</h3><ul class="how-list"><li>정답이면 +10점, 오답이면 -5점</li><li>힌트를 보면 -3점</li></ul></section>`;$('#modalActions').innerHTML=source==='intro'?'<button class="secondary-btn" onclick="closeModal()">닫기</button><button class="primary-btn" onclick="startFromCover()">Game Start</button>':'';modalMode='help';openModal();$('.modal-close').style.display=source==='intro'?'none':'flex';}
+function openHelp(source='nav'){if(anyPopupOpen())return;$('#modalTitle').textContent='How to Play';$('#modalBody').innerHTML=`<section class="how-section"><h3>오늘의 미션</h3><p>흩어진 단어 카드를 바른 순서로 놓아 영어 문장을 완성해요.</p></section><section class="how-section"><h3>게임 방법</h3><ul class="how-list"><li>1. Game Start를 누르면 이번 단원의 문장으로 게임이 시작됩니다.</li><li>2. 한 판에 최대 10문제가 나와요.</li><li>3. 순서에 맞게 카드를 드래그해 문장을 완성해요.</li><li>4. 문장을 모두 완성하면 끝!</li></ul></section><section class="how-section"><h3>점수 규칙</h3><ul class="how-list"><li>정답이면 +10점, 오답이면 -5점</li><li>힌트를 보면 -3점</li></ul></section>`;$('#modalActions').innerHTML=source==='intro'?'<button class="secondary-btn" onclick="closeModal()">닫기</button><button class="primary-btn" onclick="startFromCover()">Game Start</button>':'';modalMode='help';openModal();$('.modal-close').style.display=source==='intro'?'none':'flex';}
 function toggleSfx(){state.sfxOn=!state.sfxOn;updateUtilityButtons();}
-function openFeedback(title,body,ok){modalMode='answer';$('#modalTitle').textContent=title;$('#modalBody').innerHTML=body;$('#modalActions').innerHTML=`<button id="nextBtn" class="primary-btn" onclick="nextQuestion()"${sentencePlayback?' disabled':''}>${state.round===state.questions.length-1?'결과 보기 🎉':'다음 ➜'}</button>`;const closeBtn=$('.modal-close');closeBtn.style.display='none';openModal();}
-function openConfirm(title,body,yesFn,yesText='네',noText='아니요'){$('#modalTitle').textContent=title;$('#modalBody').innerHTML=`<p>${body}</p>`;window.__confirmAction=yesFn;$('#modalActions').innerHTML=`<button class="secondary-btn" onclick="closeModal()">${noText}</button><button class="primary-btn" onclick="runConfirm()">${yesText}</button>`;modalMode='confirm';const closeBtn=$('.modal-close');closeBtn.style.display='flex';openModal();}
+function openFeedback(title,body,ok){if(anyPopupOpen()){waitingJobs.push(()=>openFeedback(title,body,ok));return}modalMode='answer';$('#modalTitle').textContent=title;$('#modalBody').innerHTML=body;$('#modalActions').innerHTML=`<button id="nextBtn" class="primary-btn" onclick="nextQuestion()"${sentencePlayback?' disabled':''}>${state.round===state.questions.length-1?'결과 보기 🎉':'다음 ➜'}</button>`;const closeBtn=$('.modal-close');closeBtn.style.display='none';openModal();}
+function openConfirm(title,body,yesFn,yesText='네',noText='아니요'){if(anyPopupOpen())return;$('#modalTitle').textContent=title;$('#modalBody').innerHTML=`<p>${body}</p>`;window.__confirmAction=yesFn;$('#modalActions').innerHTML=`<button class="secondary-btn" onclick="closeModal()">${noText}</button><button class="primary-btn" onclick="runConfirm()">${yesText}</button>`;modalMode='confirm';const closeBtn=$('.modal-close');closeBtn.style.display='flex';openModal();}
 function runConfirm(){const fn=window.__confirmAction;window.__confirmAction=null;closeModal();if(fn)fn()}
-function openModal(){const m=$('#modalBackdrop');const closeBtn=$('.modal-close');closeBtn.style.display=(modalMode==='answer'?'none':'flex');m.classList.add('show');setTimeout(()=>m.querySelector('button')?.focus(),50)}
-function closeModal(){modalMode=null;$('.modal-close').style.display='flex';$('#modalBackdrop').classList.remove('show')}
+function openModal(){const m=$('#modalBackdrop');const closeBtn=$('.modal-close');closeBtn.style.display=(modalMode==='answer'?'none':'flex');m.classList.add('show');pauseFor('modal');setTimeout(()=>m.querySelector('button')?.focus(),50)}
+function closeModal(){modalMode=null;$('.modal-close').style.display='flex';$('#modalBackdrop').classList.remove('show');resumeFor('modal')}
 $('#modalBackdrop').addEventListener('click',e=>{if(e.target.id==='modalBackdrop'&&modalMode!=='answer')closeModal()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modalBackdrop').classList.contains('show')&&modalMode!=='answer')closeModal()});
 
@@ -754,7 +769,7 @@ document.addEventListener('DOMContentLoaded',()=>{bgmStart()},{once:true});
 $('#subGrid').addEventListener('mouseover',e=>{const button=e.target.closest('.sub-btn[data-sub-id]');if(!button||!$('#subGrid').contains(button))return;const unit=UNIT.units.find(item=>item.key===button.dataset.subId);if(unit)showSubPeek(button,{emoji:'',name:UNIT.splitTitle(unit).lesson,questions:unit.words.map(w=>({sentence:w.en}))})});
 $('#subGrid').addEventListener('mouseout',e=>{if(e.target.closest('.sub-btn[data-sub-id]'))scheduleHidePeek()});
 $('#wordBoard').addEventListener('pointerdown',e=>{const card=e.target.closest('.word-card');if(card&&$('#wordBoard').contains(card))startPointerDrag(e,card)});
-$('#wordBoard').addEventListener('keydown',e=>{const card=e.target.closest('.word-card');if(card&&$('#wordBoard').contains(card))keyboardMove(e,card)});
+$('#wordBoard').addEventListener('keydown',e=>{if(anyPopupOpen())return;const card=e.target.closest('.word-card');if(card&&$('#wordBoard').contains(card))keyboardMove(e,card)});
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&['+','-','0'].includes(e.key))e.preventDefault();});
 window.addEventListener('wheel',e=>{if(e.ctrlKey)e.preventDefault()},{passive:false});
 document.addEventListener('contextmenu',e=>e.preventDefault());
@@ -790,6 +805,37 @@ renderCategories();updateUtilityButtons();updateNavButtons();
   /* 그래도 확대된 채로 남았으면(브라우저 '강제 확대' 설정 등) viewport 를 다시 적용해 1배로 되돌린다 */
   const vp=document.querySelector('meta[name="viewport"]'),vpContent=vp&&vp.getAttribute('content');
   window.visualViewport?.addEventListener('resize',()=>{if(vp&&visualViewport.scale>1.01){vp.setAttribute('content',vpContent+', minimum-scale=1');setTimeout(()=>vp.setAttribute('content',vpContent),50);}});
+})();
+</script>
+<script>
+/* [규칙 1] 팝업이 떠 있으면 홈·뒤로·앞으로·? 네 버튼을 흐리게 하고 눌리지 않게 한다.
+   효과음·배경음악·전체화면(tn-5~7)은 그대로 둔다. (7개 게임 공통 — 선택자만 게임마다 다름) */
+(function () {
+  const POPUP_SELECTOR = '#modalBackdrop.show';
+  const NAV_LOCK = '#top-nav-bar .tn-1, #top-nav-bar .tn-2, #top-nav-bar .tn-3, #top-nav-bar .tn-4';
+
+  function anyPopupOpen() {
+    return [...document.querySelectorAll(POPUP_SELECTOR)]
+      .some(el => getComputedStyle(el).display !== 'none');
+  }
+  window.anyPopupOpen = anyPopupOpen;   // 게임 본문에서도 같은 판별을 쓴다
+  function syncNavLock() {
+    const open = anyPopupOpen();
+    document.querySelectorAll(NAV_LOCK).forEach(b => {
+      if (open) b.setAttribute('aria-disabled', 'true');
+      else b.removeAttribute('aria-disabled');
+    });
+  }
+  // 클릭을 가장 먼저(capture) 받아서, 팝업 중이면 원래 동작까지 가지 않게 막는다
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest(NAV_LOCK);
+    if (!b || !anyPopupOpen()) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+  // 팝업이 열리고 닫힐 때마다 잠금 상태를 맞춘다
+  new MutationObserver(syncNavLock).observe(document.body,
+    { subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+  syncNavLock();
 })();
 </script>
 </body>
