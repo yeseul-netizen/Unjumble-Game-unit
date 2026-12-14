@@ -754,7 +754,7 @@ function hideSubPeek(){clearTimeout(peekTimer);const el=$('#subPeek');if(!el)ret
 $('#subPeek').addEventListener('mouseenter',()=>clearTimeout(peekTimer));
 $('#subPeek').addEventListener('mouseleave',scheduleHidePeek);
 
-function bgmEl(key=BGM.key){if(!BGM[key]){BGM[key]=$('#bgm-'+key);if(BGM[key])BGM[key].volume=.18;}return BGM[key]}
+function bgmEl(key=BGM.key){if(!BGM[key]){BGM[key]=$('#bgm-'+key);if(BGM[key])BGM[key].volume=(key==='intro'?.4:.18);}return BGM[key]}
 function playBgm(key){const changed=BGM.key!==key;BGM.key=key;['intro','game'].forEach(track=>{const audio=bgmEl(track);if(audio&&track!==key)audio.pause();});const audio=bgmEl(key);if(!audio||!BGM.on||sentencePlayback||document.hidden)return;if(changed)audio.currentTime=0;audio.play().catch(()=>{})}
 function bgmStart(){playBgm(BGM.key)}
 function bgmStop(){const audio=bgmEl();if(audio)audio.pause()}
